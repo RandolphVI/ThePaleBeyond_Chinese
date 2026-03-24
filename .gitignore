@@ -1,0 +1,22 @@
+# Build artifacts
+src/PaleBeyondChinese/obj/
+src/PaleBeyondChinese/bin/
+*.pdb
+
+# Patch packages
+*.zip
+
+# Fonts (copyrighted, not distributed)
+*.ttc
+*.ttf
+*.otf
+
+# IDE
+.vs/
+.idea/
+*.user
+*.suo
+
+# OS
+Thumbs.db
+.DS_Store
