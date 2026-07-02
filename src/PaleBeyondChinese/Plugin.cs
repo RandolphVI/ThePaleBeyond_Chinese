@@ -6,6 +6,7 @@ using System;
 using System.IO;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using PaleBeyondChinese.Hooks;
 
 namespace PaleBeyondChinese
 {
@@ -14,7 +15,7 @@ namespace PaleBeyondChinese
     {
         public const string PluginGUID = "com.mod.palebeyondchinese";
         public const string PluginName = "Pale Beyond Chinese";
-        public const string PluginVersion = "1.0.2";
+        public const string PluginVersion = "1.2";
 
         public static Plugin Instance { get; private set; }
         public static ManualLogSource Log { get; private set; }
@@ -33,63 +34,47 @@ namespace PaleBeyondChinese
                 "Enable Simplified Chinese translation / 启用简体中文翻译");
             IsChineseActive = EnableChinese.Value;
 
-            // Load translations
             string pluginDir = Path.GetDirectoryName(Info.Location);
+
+            // 加载单一 SoT 字典
             try
             {
-                TranslationEngine.Initialize(pluginDir);
-                Log.LogInfo($"Loaded {TranslationEngine.InkTranslationCount} Ink, {TranslationEngine.UITranslationCount} UI translations");
+                string jsonPath = Path.Combine(pluginDir, "translations.json");
+                int count = TranslationManager.Load(jsonPath);
+                Log.LogInfo($"Loaded {count} translations from translations.json");
             }
             catch (Exception ex)
             {
-                Log.LogError($"Failed to load translations: {ex.Message}");
+                Log.LogError($"Failed to load translations.json: {ex.Message}");
                 return;
             }
 
-            // Load CJK font
-            try
-            {
-                FontManager.Initialize(pluginDir);
-            }
-            catch (Exception ex)
-            {
-                Log.LogWarning($"Font init failed: {ex.Message}");
-            }
+            // 字体（不变）
+            try { FontManager.Initialize(pluginDir); }
+            catch (Exception ex) { Log.LogWarning($"Font init failed: {ex.Message}"); }
 
-            // Apply Harmony patches for Ink text interception
+            // 只在 TMP 显示层挂 hook（绝不碰 Ink 层）
             _harmony = new Harmony(PluginGUID);
-            PatchSafely(typeof(InkTextPatch), "Story.currentText");
-            PatchSafely(typeof(ChoiceTextPatch), "Choice.text");
+            try { _harmony.PatchAll(typeof(TMPHooks.TMP_SetText_Patch)); Log.LogInfo("Patched TMP_Text.text setter"); }
+            catch (Exception ex) { Log.LogError($"TMP_SetText_Patch failed: {ex.Message}"); }
 
-            // Initialize the UI text scanner (active scanning approach)
+            try { _harmony.PatchAll(typeof(TMPHooks.TMP_SetTextMethod_Patch)); Log.LogInfo("Patched SetText(string)"); }
+            catch (Exception ex) { Log.LogError($"TMP_SetTextMethod_Patch failed: {ex.Message}"); }
+
+            // 静态 UI 兜底扫描
             UITextScanner.Initialize();
 
             Log.LogInfo($"{PluginName} v{PluginVersion} loaded! Chinese: {IsChineseActive}");
         }
 
-        private void PatchSafely(Type patchType, string desc)
-        {
-            try
-            {
-                _harmony.PatchAll(patchType);
-                Log.LogInfo($"Patched: {desc}");
-            }
-            catch (Exception ex)
-            {
-                Log.LogError($"Failed to patch {desc}: {ex.Message}");
-            }
-        }
-
         private void Update()
         {
-            // Inject fonts once after game has fully loaded
             if (!_fontInjected && Time.timeSinceLevelLoad > 2f)
             {
                 _fontInjected = true;
                 FontManager.InjectFallbackFonts();
             }
 
-            // F9 toggle
             var keyboard = Keyboard.current;
             if (keyboard != null && keyboard.f9Key.wasPressedThisFrame)
             {
@@ -99,13 +84,9 @@ namespace PaleBeyondChinese
                 UITextScanner.OnLanguageToggle();
             }
 
-            // Periodic UI text scan
             UITextScanner.OnUpdate();
         }
 
-        private void OnDestroy()
-        {
-            _harmony?.UnpatchSelf();
-        }
+        private void OnDestroy() => _harmony?.UnpatchSelf();
     }
 }
